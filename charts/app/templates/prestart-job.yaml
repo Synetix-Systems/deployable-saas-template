@@ -1,4 +1,4 @@
-# Migrations + seed. As an Argo CD Sync hook in sync-wave 1 it runs AFTER infra
+# Migrations. As an Argo CD Sync hook in sync-wave 1 it runs AFTER infra
 # (wave 0: CNPG db/pooler, redis, seaweedfs) and BEFORE the app Rollouts (wave 2), recreated
 # on every sync. (A plain `helm install` runs it as an ordinary Job.)
 # Connects DIRECTLY to Postgres (not via pgbouncer) so DDL/migrations aren't

@@ -1,164 +1,52 @@
-import uuid
+from tests.conftest import SignIn
 
-from fastapi.testclient import TestClient
-from sqlmodel import Session
-
-from app.core.config import settings
-from tests.utils.item import create_random_item
+ITEMS = "/api/v1/items/"
 
 
-def test_create_item(
-    client: TestClient, superuser_token_headers: dict[str, str]
+def test_item_life_cycle(sign_in: SignIn) -> None:
+    ada = sign_in()
+    item = ada.post(ITEMS, json={"title": "One", "description": "Two"}).json()
+    assert item["title"] == "One"
+
+    r = ada.put(ITEMS + item["id"], json={"title": "New"})
+    assert (r.json()["title"], r.json()["description"]) == ("New", "Two")
+    assert ada.get(ITEMS + item["id"]).json()["title"] == "New"
+    assert ada.delete(ITEMS + item["id"]).status_code == 200
+    assert ada.get(ITEMS + item["id"]).status_code == 404
+    assert ada.get(ITEMS).json() == {"data": [], "count": 0}
+
+
+def test_other_organization_sees_nothing(sign_in: SignIn) -> None:
+    ada = sign_in()
+    item = ada.post(ITEMS, json={"title": "Secret"}).json()
+    eve = sign_in(email="eve@example.com", org="Evil", role="admin")
+
+    assert eve.get(ITEMS).json() == {"data": [], "count": 0}
+    assert eve.get(ITEMS + item["id"]).status_code == 404
+    assert eve.put(ITEMS + item["id"], json={"title": "x"}).status_code == 404
+    assert eve.delete(ITEMS + item["id"]).status_code == 404
+    assert ada.get(ITEMS + item["id"]).json()["title"] == "Secret"
+
+
+def test_client_cannot_choose_the_organization(sign_in: SignIn) -> None:
+    ada = sign_in()
+    org_id = ada.get("/api/v1/users/me").json()["organization"]["id"]
+    eve = sign_in(email="eve@example.com", org="Evil")
+    eve.post(ITEMS, json={"title": "Planted", "organization_id": org_id})
+    assert ada.get(ITEMS).json()["count"] == 0
+
+
+def test_colleague_can_read_but_only_owner_or_admin_can_change(
+    sign_in: SignIn,
 ) -> None:
-    data = {"title": "Foo", "description": "Fighters"}
-    response = client.post(
-        f"{settings.API_V1_STR}/items/",
-        headers=superuser_token_headers,
-        json=data,
-    )
-    assert response.status_code == 200
-    content = response.json()
-    assert content["title"] == data["title"]
-    assert content["description"] == data["description"]
-    assert "id" in content
-    assert "owner_id" in content
+    admin = sign_in()
+    owner = sign_in(email="owner@example.com", role="user")
+    colleague = sign_in(email="colleague@example.com", role="user")
+    item = owner.post(ITEMS, json={"title": "Mine"}).json()
 
-
-def test_read_item(
-    client: TestClient, superuser_token_headers: dict[str, str], db: Session
-) -> None:
-    item = create_random_item(db)
-    response = client.get(
-        f"{settings.API_V1_STR}/items/{item.id}",
-        headers=superuser_token_headers,
-    )
-    assert response.status_code == 200
-    content = response.json()
-    assert content["title"] == item.title
-    assert content["description"] == item.description
-    assert content["id"] == str(item.id)
-    assert content["owner_id"] == str(item.owner_id)
-
-
-def test_read_item_not_found(
-    client: TestClient, superuser_token_headers: dict[str, str]
-) -> None:
-    response = client.get(
-        f"{settings.API_V1_STR}/items/{uuid.uuid4()}",
-        headers=superuser_token_headers,
-    )
-    assert response.status_code == 404
-    content = response.json()
-    assert content["detail"] == "Item not found"
-
-
-def test_read_item_not_enough_permissions(
-    client: TestClient, normal_user_token_headers: dict[str, str], db: Session
-) -> None:
-    item = create_random_item(db)
-    response = client.get(
-        f"{settings.API_V1_STR}/items/{item.id}",
-        headers=normal_user_token_headers,
-    )
-    assert response.status_code == 403
-    content = response.json()
-    assert content["detail"] == "Not enough permissions"
-
-
-def test_read_items(
-    client: TestClient, superuser_token_headers: dict[str, str], db: Session
-) -> None:
-    create_random_item(db)
-    create_random_item(db)
-    response = client.get(
-        f"{settings.API_V1_STR}/items/",
-        headers=superuser_token_headers,
-    )
-    assert response.status_code == 200
-    content = response.json()
-    assert len(content["data"]) >= 2
-
-
-def test_update_item(
-    client: TestClient, superuser_token_headers: dict[str, str], db: Session
-) -> None:
-    item = create_random_item(db)
-    data = {"title": "Updated title", "description": "Updated description"}
-    response = client.put(
-        f"{settings.API_V1_STR}/items/{item.id}",
-        headers=superuser_token_headers,
-        json=data,
-    )
-    assert response.status_code == 200
-    content = response.json()
-    assert content["title"] == data["title"]
-    assert content["description"] == data["description"]
-    assert content["id"] == str(item.id)
-    assert content["owner_id"] == str(item.owner_id)
-
-
-def test_update_item_not_found(
-    client: TestClient, superuser_token_headers: dict[str, str]
-) -> None:
-    data = {"title": "Updated title", "description": "Updated description"}
-    response = client.put(
-        f"{settings.API_V1_STR}/items/{uuid.uuid4()}",
-        headers=superuser_token_headers,
-        json=data,
-    )
-    assert response.status_code == 404
-    content = response.json()
-    assert content["detail"] == "Item not found"
-
-
-def test_update_item_not_enough_permissions(
-    client: TestClient, normal_user_token_headers: dict[str, str], db: Session
-) -> None:
-    item = create_random_item(db)
-    data = {"title": "Updated title", "description": "Updated description"}
-    response = client.put(
-        f"{settings.API_V1_STR}/items/{item.id}",
-        headers=normal_user_token_headers,
-        json=data,
-    )
-    assert response.status_code == 403
-    content = response.json()
-    assert content["detail"] == "Not enough permissions"
-
-
-def test_delete_item(
-    client: TestClient, superuser_token_headers: dict[str, str], db: Session
-) -> None:
-    item = create_random_item(db)
-    response = client.delete(
-        f"{settings.API_V1_STR}/items/{item.id}",
-        headers=superuser_token_headers,
-    )
-    assert response.status_code == 200
-    content = response.json()
-    assert content["message"] == "Item deleted successfully"
-
-
-def test_delete_item_not_found(
-    client: TestClient, superuser_token_headers: dict[str, str]
-) -> None:
-    response = client.delete(
-        f"{settings.API_V1_STR}/items/{uuid.uuid4()}",
-        headers=superuser_token_headers,
-    )
-    assert response.status_code == 404
-    content = response.json()
-    assert content["detail"] == "Item not found"
-
-
-def test_delete_item_not_enough_permissions(
-    client: TestClient, normal_user_token_headers: dict[str, str], db: Session
-) -> None:
-    item = create_random_item(db)
-    response = client.delete(
-        f"{settings.API_V1_STR}/items/{item.id}",
-        headers=normal_user_token_headers,
-    )
-    assert response.status_code == 403
-    content = response.json()
-    assert content["detail"] == "Not enough permissions"
+    assert colleague.get(ITEMS + item["id"]).status_code == 200
+    r = colleague.put(ITEMS + item["id"], json={"title": "x"})
+    assert r.status_code == 403
+    assert colleague.delete(ITEMS + item["id"]).status_code == 403
+    assert owner.put(ITEMS + item["id"], json={"title": "y"}).status_code == 200
+    assert admin.delete(ITEMS + item["id"]).status_code == 200

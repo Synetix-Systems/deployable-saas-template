@@ -1,26 +1,21 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { createFileRoute, redirect } from "@tanstack/react-router"
+import { ExternalLink } from "lucide-react"
 import { Suspense } from "react"
 
-import { type UserPublic, UsersService } from "@/client"
-import AddUser from "@/components/Admin/AddUser"
-import { columns, type UserTableData } from "@/components/Admin/columns"
+import { UsersService } from "@/client"
+import { columns } from "@/components/Admin/columns"
 import { DataTable } from "@/components/Common/DataTable"
 import PendingUsers from "@/components/Pending/PendingUsers"
-import useAuth from "@/hooks/useAuth"
-
-function getUsersQueryOptions() {
-  return {
-    queryFn: () => UsersService.readUsers({ skip: 0, limit: 100 }),
-    queryKey: ["users"],
-  }
-}
+import { Button } from "@/components/ui/button"
+import useAuth, { currentUserQuery, managePeopleUrl } from "@/hooks/useAuth"
+import { queryClient } from "@/lib/queryClient"
 
 export const Route = createFileRoute("/_layout/admin")({
   component: Admin,
   beforeLoad: async () => {
-    const user = await UsersService.readUserMe()
-    if (!user.is_superuser) {
+    const user = await queryClient.ensureQueryData(currentUserQuery)
+    if (user.role !== "admin") {
       throw redirect({
         to: "/",
       })
@@ -29,45 +24,52 @@ export const Route = createFileRoute("/_layout/admin")({
   head: () => ({
     meta: [
       {
-        title: "Admin - FastAPI Template",
+        title: "People - FastAPI Template",
       },
     ],
   }),
 })
 
-function UsersTableContent() {
-  const { user: currentUser } = useAuth()
-  const { data: users } = useSuspenseQuery(getUsersQueryOptions())
-
-  const tableData: UserTableData[] = users.data.map((user: UserPublic) => ({
-    ...user,
-    isCurrentUser: currentUser?.id === user.id,
-  }))
-
-  return <DataTable columns={columns} data={tableData} />
-}
-
 function UsersTable() {
+  const { user: currentUser } = useAuth()
+  const { data: users } = useSuspenseQuery({
+    queryKey: ["users"],
+    queryFn: () => UsersService.readUsers({ skip: 0, limit: 100 }),
+  })
+
   return (
-    <Suspense fallback={<PendingUsers />}>
-      <UsersTableContent />
-    </Suspense>
+    <DataTable
+      columns={columns}
+      data={users.data.map((user) => ({
+        ...user,
+        isCurrentUser: currentUser?.id === user.id,
+      }))}
+    />
   )
 }
 
 function Admin() {
+  const { user } = useAuth()
+
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Users</h1>
+          <h1 className="text-2xl font-bold tracking-tight">People</h1>
           <p className="text-muted-foreground">
-            Manage user accounts and permissions
+            People from {user?.organization.name} who have signed in to this app
           </p>
         </div>
-        <AddUser />
+        <Button asChild variant="outline">
+          <a href={managePeopleUrl()}>
+            Manage in Synetix ID
+            <ExternalLink aria-hidden="true" />
+          </a>
+        </Button>
       </div>
-      <UsersTable />
+      <Suspense fallback={<PendingUsers />}>
+        <UsersTable />
+      </Suspense>
     </div>
   )
 }

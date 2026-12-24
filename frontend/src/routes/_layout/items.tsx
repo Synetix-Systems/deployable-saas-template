@@ -36,7 +36,7 @@ function ItemsTableContent() {
         <div className="rounded-full bg-muted p-4 mb-4">
           <Search className="h-8 w-8 text-muted-foreground" />
         </div>
-        <h3 className="text-lg font-semibold">You don't have any items yet</h3>
+        <h3 className="text-lg font-semibold">There are no items yet</h3>
         <p className="text-muted-foreground">Add a new item to get started</p>
       </div>
     )
@@ -59,7 +59,9 @@ function Items() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Items</h1>
-          <p className="text-muted-foreground">Create and manage your items</p>
+          <p className="text-muted-foreground">
+            Create and manage the items of your organization
+          </p>
         </div>
         <AddItem />
       </div>

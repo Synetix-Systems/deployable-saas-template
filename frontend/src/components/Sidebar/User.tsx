@@ -51,10 +51,6 @@ export function User({ user }: { user: any }) {
       setOpenMobile(false)
     }
   }
-  const handleLogout = async () => {
-    logout()
-  }
-
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -82,12 +78,12 @@ export function User({ user }: { user: any }) {
             <RouterLink to="/settings" onClick={handleMenuClick}>
               <DropdownMenuItem>
                 <Settings />
-                User Settings
+                Profile
               </DropdownMenuItem>
             </RouterLink>
-            <DropdownMenuItem onClick={handleLogout}>
+            <DropdownMenuItem onClick={logout}>
               <LogOut />
-              Log Out
+              Sign Out
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
