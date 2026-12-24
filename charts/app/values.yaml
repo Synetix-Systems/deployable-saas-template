@@ -103,6 +103,7 @@ seaweedfs:
 # User prefs (PROJECT_NAME, SMTP_*, API keys) stay OUT — they come from the Secret.
 env:
   ENVIRONMENT: production
+  OIDC_ISSUER: https://id.synetix-systems.com     # client id + secret: app-dotenv
   POSTGRES_SERVER: pgbouncer          # CNPG Pooler; prestart overrides to db-rw
   POSTGRES_PORT: "5432"
   POSTGRES_DB: app

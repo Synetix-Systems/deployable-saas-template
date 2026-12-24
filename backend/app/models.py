@@ -1,65 +1,63 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Literal
 
-from pydantic import EmailStr
 from sqlalchemy import DateTime
 from sqlmodel import Field, Relationship, SQLModel
 
 
 def get_datetime_utc() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
-# Shared properties
-class UserBase(SQLModel):
-    email: EmailStr = Field(unique=True, index=True, max_length=255)
-    is_active: bool = True
-    is_superuser: bool = False
-    full_name: str | None = Field(default=None, max_length=255)
+# Synetix ID owns organizations, users and roles. The rows below are local
+# copies that each sign-in and each token refresh update (see app.core.auth).
 
 
-# Properties to receive via API on creation
-class UserCreate(UserBase):
-    password: str = Field(min_length=8, max_length=128)
+class OrganizationPublic(SQLModel):
+    id: uuid.UUID
+    name: str
 
 
-class UserRegister(SQLModel):
-    email: EmailStr = Field(max_length=255)
-    password: str = Field(min_length=8, max_length=128)
-    full_name: str | None = Field(default=None, max_length=255)
-
-
-# Properties to receive via API on update, all are optional
-class UserUpdate(UserBase):
-    email: EmailStr | None = Field(default=None, max_length=255)  # type: ignore
-    password: str | None = Field(default=None, min_length=8, max_length=128)
-
-
-class UserUpdateMe(SQLModel):
-    full_name: str | None = Field(default=None, max_length=255)
-    email: EmailStr | None = Field(default=None, max_length=255)
-
-
-class UpdatePassword(SQLModel):
-    current_password: str = Field(min_length=8, max_length=128)
-    new_password: str = Field(min_length=8, max_length=128)
-
-
-# Database model, database table inferred from class name
-class User(UserBase, table=True):
+class Organization(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    hashed_password: str
-    created_at: datetime | None = Field(
+    # `org_id` token claim. The only safe key: names and slugs can change.
+    external_id: str = Field(unique=True, index=True, max_length=255)
+    name: str = Field(max_length=255)
+    created_at: datetime = Field(
         default_factory=get_datetime_utc,
         sa_type=DateTime(timezone=True),  # type: ignore
     )
-    items: list["Item"] = Relationship(back_populates="owner", cascade_delete=True)
 
 
-# Properties to return via API, id is always required
+class UserBase(SQLModel):
+    email: str = Field(max_length=255)
+    full_name: str | None = Field(default=None, max_length=255)
+    role: str = Field(default="user", max_length=50)
+
+
+class User(UserBase, table=True):
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    # `sub` token claim. Never look up a user by email: an email can change owner.
+    sub: str = Field(unique=True, index=True, max_length=255)
+    organization_id: uuid.UUID = Field(
+        foreign_key="organization.id", index=True, ondelete="CASCADE"
+    )
+    created_at: datetime = Field(
+        default_factory=get_datetime_utc,
+        sa_type=DateTime(timezone=True),  # type: ignore
+    )
+    organization: Organization = Relationship()
+
+
 class UserPublic(UserBase):
     id: uuid.UUID
-    created_at: datetime | None = None
+    role: Literal["admin", "user"]
+    created_at: datetime
+
+
+class UserMe(UserPublic):
+    organization: OrganizationPublic
 
 
 class UsersPublic(SQLModel):
@@ -67,36 +65,46 @@ class UsersPublic(SQLModel):
     count: int
 
 
-# Shared properties
+class AuthSession(SQLModel, table=True):
+    __tablename__ = "auth_session"
+
+    # SHA-256 of the cookie value, so a database leak gives no usable cookies.
+    id: str = Field(primary_key=True, max_length=64)
+    user_id: uuid.UUID = Field(foreign_key="user.id", index=True, ondelete="CASCADE")
+    refresh_token: str | None = None  # encrypted
+    # When to ask Synetix ID again for the role and the access of the user.
+    refresh_at: datetime = Field(sa_type=DateTime(timezone=True))  # type: ignore
+    expires_at: datetime = Field(sa_type=DateTime(timezone=True))  # type: ignore
+    user: User = Relationship()
+
+
+# Every table that holds customer data needs `organization_id`, and every query
+# on it must filter by the organization of the current user. Copy this pattern.
 class ItemBase(SQLModel):
     title: str = Field(min_length=1, max_length=255)
     description: str | None = Field(default=None, max_length=255)
 
 
-# Properties to receive on item creation
 class ItemCreate(ItemBase):
     pass
 
 
-# Properties to receive on item update
 class ItemUpdate(ItemBase):
     title: str | None = Field(default=None, min_length=1, max_length=255)  # type: ignore
 
 
-# Database model, database table inferred from class name
 class Item(ItemBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     created_at: datetime | None = Field(
         default_factory=get_datetime_utc,
         sa_type=DateTime(timezone=True),  # type: ignore
     )
-    owner_id: uuid.UUID = Field(
-        foreign_key="user.id", nullable=False, ondelete="CASCADE"
+    organization_id: uuid.UUID = Field(
+        foreign_key="organization.id", index=True, ondelete="CASCADE"
     )
-    owner: User | None = Relationship(back_populates="items")
+    owner_id: uuid.UUID = Field(foreign_key="user.id", ondelete="CASCADE")
 
 
-# Properties to return via API, id is always required
 class ItemPublic(ItemBase):
     id: uuid.UUID
     owner_id: uuid.UUID
@@ -108,22 +116,5 @@ class ItemsPublic(SQLModel):
     count: int
 
 
-# Generic message
 class Message(SQLModel):
     message: str
-
-
-# JSON payload containing access token
-class Token(SQLModel):
-    access_token: str
-    token_type: str = "bearer"
-
-
-# Contents of JWT token
-class TokenPayload(SQLModel):
-    sub: str | None = None
-
-
-class NewPassword(SQLModel):
-    token: str
-    new_password: str = Field(min_length=8, max_length=128)

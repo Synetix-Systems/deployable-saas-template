@@ -35,6 +35,35 @@ To check the logs of a specific service, add the name of the service, e.g.:
 docker compose logs backend
 ```
 
+## Sign-in and tenants
+
+Synetix ID owns organizations, users and roles. This app only reads them from the sign-in token.
+
+Locally, the `oidc` service at <http://localhost:8090> takes the place of Synetix ID. It signs you in as anybody. Enter another organization name to test a second tenant. The code is in `backend/dev/oidc.py`. The production image does not contain it, and the app refuses an `http://` issuer outside `ENVIRONMENT=local`.
+
+| Token claim | Local use |
+|---|---|
+| `org_id` | Key of the `organization` table |
+| `sub` | Key of the `user` table. Never find a user by email. |
+| `roles` | `admin` gives the admin role. All other values give the user role. |
+
+The browser holds an `HttpOnly` session cookie. The backend holds the refresh token, encrypted. When the access token expires, the next request refreshes it and reads the claims again. Thus a role change or a removal in Synetix ID takes effect here in 15 minutes or less.
+
+To add a table with customer data:
+
+1. Add an `organization_id` foreign key, as in `Item`.
+2. Filter every query by `current_user.organization_id`.
+3. Return 404 for a row of another organization.
+4. Copy `test_other_organization_sees_nothing` for the new table.
+
+There is no staff role that can see all organizations. Add one in your project if you need it.
+
+To run without Docker Compose, start the stand-in provider from `backend/`:
+
+```bash
+uv run fastapi dev dev/oidc.py --port 8090
+```
+
 ## Mailcatcher
 
 Mailcatcher is a simple SMTP server that catches all emails sent by the backend during local development. Instead of sending real emails, they are captured and displayed in a web interface.
@@ -182,5 +211,7 @@ Automatic Interactive Docs (Swagger UI): <http://localhost:8000/docs>
 Automatic Alternative Docs (ReDoc): <http://localhost:8000/redoc>
 
 MailCatcher: <http://localhost:1080>
+
+Stand-in Synetix ID: <http://localhost:8090>
 
 SeaweedFS filer UI: <http://localhost:8888>

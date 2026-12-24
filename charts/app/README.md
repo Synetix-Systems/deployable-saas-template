@@ -20,7 +20,7 @@ helm upgrade --install app ./charts/app -n app --create-namespace
 ```
 
 The `prestart` Job (Argo Sync hook; an ordinary Job under plain Helm) runs
-alembic migrations + seeds the first superuser before the app pods take traffic.
+alembic migrations before the app pods take traffic.
 
 ## Layout
 
@@ -31,7 +31,7 @@ alembic migrations + seeds the first superuser before the app pods take traffic.
 | `db.yaml` | CNPG `Cluster` `db`, `Pooler` `pgbouncer`, Barman Cloud `ObjectStore`, daily `ScheduledBackup` |
 | `seaweedfs.yaml` | SeaweedFS Deployment + PVC (app uploads + backup target), creates `seaweedfs.buckets` |
 | `redis.yaml` | Celery broker+backend |
-| `prestart-job.yaml` | migrations + seed (sync-wave 1) |
+| `prestart-job.yaml` | migrations (sync-wave 1) |
 | `configmaps.yaml` | `app-env` topology ConfigMap |
 | `ingress.yaml` | Traefik, single host: `/api`,`/docs`,`/redoc`→backend, `/`→frontend |
 

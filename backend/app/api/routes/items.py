@@ -2,12 +2,37 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from sqlmodel import col, func, select
+from sqlmodel import Session, col, func, select
 
 from app.api.deps import CurrentUser, SessionDep
-from app.models import Item, ItemCreate, ItemPublic, ItemsPublic, ItemUpdate, Message
+from app.models import (
+    Item,
+    ItemCreate,
+    ItemPublic,
+    ItemsPublic,
+    ItemUpdate,
+    Message,
+    User,
+)
 
 router = APIRouter(prefix="/items", tags=["items"])
+
+
+def get_item(session: Session, user: User, id: uuid.UUID) -> Item:
+    """Get an item of the user's organization. Others look like they do not exist."""
+    item = session.exec(
+        select(Item).where(Item.id == id, Item.organization_id == user.organization_id)
+    ).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    return item
+
+
+def get_editable_item(session: Session, user: User, id: uuid.UUID) -> Item:
+    item = get_item(session, user, id)
+    if user.role != "admin" and item.owner_id != user.id:
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+    return item
 
 
 @router.get("/", response_model=ItemsPublic)
@@ -15,33 +40,18 @@ def read_items(
     session: SessionDep, current_user: CurrentUser, skip: int = 0, limit: int = 100
 ) -> Any:
     """
-    Retrieve items.
+    Retrieve the items of your organization.
     """
-
-    if current_user.is_superuser:
-        count_statement = select(func.count()).select_from(Item)
-        count = session.exec(count_statement).one()
-        statement = (
-            select(Item).order_by(col(Item.created_at).desc()).offset(skip).limit(limit)
-        )
-        items = session.exec(statement).all()
-    else:
-        count_statement = (
-            select(func.count())
-            .select_from(Item)
-            .where(Item.owner_id == current_user.id)
-        )
-        count = session.exec(count_statement).one()
-        statement = (
-            select(Item)
-            .where(Item.owner_id == current_user.id)
-            .order_by(col(Item.created_at).desc())
-            .offset(skip)
-            .limit(limit)
-        )
-        items = session.exec(statement).all()
-
-    return ItemsPublic(data=items, count=count)
+    mine = col(Item.organization_id) == current_user.organization_id
+    count = session.exec(select(func.count()).select_from(Item).where(mine)).one()
+    items = session.exec(
+        select(Item)
+        .where(mine)
+        .order_by(col(Item.created_at).desc())
+        .offset(skip)
+        .limit(limit)
+    ).all()
+    return ItemsPublic.model_validate({"data": items, "count": count})
 
 
 @router.get("/{id}", response_model=ItemPublic)
@@ -49,12 +59,7 @@ def read_item(session: SessionDep, current_user: CurrentUser, id: uuid.UUID) -> 
     """
     Get item by ID.
     """
-    item = session.get(Item, id)
-    if not item:
-        raise HTTPException(status_code=404, detail="Item not found")
-    if not current_user.is_superuser and (item.owner_id != current_user.id):
-        raise HTTPException(status_code=403, detail="Not enough permissions")
-    return item
+    return get_item(session, current_user, id)
 
 
 @router.post("/", response_model=ItemPublic)
@@ -64,7 +69,13 @@ def create_item(
     """
     Create new item.
     """
-    item = Item.model_validate(item_in, update={"owner_id": current_user.id})
+    item = Item.model_validate(
+        item_in,
+        update={
+            "owner_id": current_user.id,
+            "organization_id": current_user.organization_id,
+        },
+    )
     session.add(item)
     session.commit()
     session.refresh(item)
@@ -80,15 +91,10 @@ def update_item(
     item_in: ItemUpdate,
 ) -> Any:
     """
-    Update an item.
+    Update an item. Only its owner or an admin can do this.
     """
-    item = session.get(Item, id)
-    if not item:
-        raise HTTPException(status_code=404, detail="Item not found")
-    if not current_user.is_superuser and (item.owner_id != current_user.id):
-        raise HTTPException(status_code=403, detail="Not enough permissions")
-    update_dict = item_in.model_dump(exclude_unset=True)
-    item.sqlmodel_update(update_dict)
+    item = get_editable_item(session, current_user, id)
+    item.sqlmodel_update(item_in.model_dump(exclude_unset=True))
     session.add(item)
     session.commit()
     session.refresh(item)
@@ -100,13 +106,9 @@ def delete_item(
     session: SessionDep, current_user: CurrentUser, id: uuid.UUID
 ) -> Message:
     """
-    Delete an item.
+    Delete an item. Only its owner or an admin can do this.
     """
-    item = session.get(Item, id)
-    if not item:
-        raise HTTPException(status_code=404, detail="Item not found")
-    if not current_user.is_superuser and (item.owner_id != current_user.id):
-        raise HTTPException(status_code=403, detail="Not enough permissions")
+    item = get_editable_item(session, current_user, id)
     session.delete(item)
     session.commit()
     return Message(message="Item deleted successfully")

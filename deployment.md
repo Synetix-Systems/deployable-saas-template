@@ -48,7 +48,7 @@ GitHub push (master) ──webhook──▶ BUILD SERVER
 | redis, seaweedfs | plain Deployments | pinned images, no auto-update |
 
 Argo CD **sync waves**: infra (0) → `prestart` Job (1, Sync hook, re-created
-every sync — runs alembic migrations + seeds the superuser) → app Rollouts (2).
+every sync — runs alembic migrations) → app Rollouts (2).
 
 ## Prerequisites (one-time, per cluster)
 
@@ -79,7 +79,7 @@ Create these out-of-band (never committed):
 | repo credential | `argocd` | app | Argo CD repo access (label `argocd.argoproj.io/secret-type: repository`) |
 
 `app-dotenv` is the **default home for all secret env** — `SECRET_KEY`,
-`FIRST_SUPERUSER*`, `PROJECT_NAME` (required by pydantic — no default!), SMTP,
+`OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `PROJECT_NAME` (required by pydantic — no default!), SMTP,
 `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`, etc. The S3 keys are also the SeaweedFS
 S3 admin credentials and the backup credentials. Do not put `POSTGRES_USER` or
 `POSTGRES_PASSWORD` in it. The CNPG operator generates them in Secret `db-app`,
@@ -90,6 +90,19 @@ file:
 kubectl --context app -n app create secret generic app-dotenv \
   --from-env-file=/path/to/prod.env
 ```
+
+### Synetix ID client
+
+The backend does not start without a Synetix ID client. Register one for each environment:
+
+1. Create a web application in Synetix ID with the authorization code flow, PKCE and the `client_secret_basic` method.
+2. Set the redirect URI to `https://<domain>/api/v1/auth/callback`.
+3. Set the post-logout redirect URI to `https://<domain>/login`.
+4. Create the product roles `admin` and `user`.
+5. Put the client ID and the client secret in `app-dotenv`.
+6. Set `env.OIDC_ISSUER` in the chart values.
+
+If you change `SECRET_KEY`, every user must sign in again.
 
 Harbor pull secret (quote the robot name — `$` expands otherwise):
 

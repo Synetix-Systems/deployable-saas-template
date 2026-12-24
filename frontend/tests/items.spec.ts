@@ -1,17 +1,15 @@
 import { expect, test } from "@playwright/test"
-import { createUser } from "./utils/privateApi"
 import {
   randomEmail,
   randomItemDescription,
   randomItemTitle,
-  randomPassword,
 } from "./utils/random"
-import { logInUser } from "./utils/user"
+import { signIn } from "./utils/signIn"
 
 test("Items page is accessible and shows correct title", async ({ page }) => {
   await page.goto("/items")
   await expect(page.getByRole("heading", { name: "Items" })).toBeVisible()
-  await expect(page.getByText("Create and manage your items")).toBeVisible()
+  await expect(page.getByText("Create and manage the items")).toBeVisible()
 })
 
 test("Add Item button is visible", async ({ page }) => {
@@ -21,16 +19,9 @@ test("Add Item button is visible", async ({ page }) => {
 
 test.describe("Items management", () => {
   test.use({ storageState: { cookies: [], origins: [] } })
-  let email: string
-  const password = randomPassword()
-
-  test.beforeAll(async () => {
-    email = randomEmail()
-    await createUser({ email, password })
-  })
-
   test.beforeEach(async ({ page }) => {
-    await logInUser(page, email, password)
+    const email = randomEmail()
+    await signIn(page, { email, org: email, role: "user" })
     await page.goto("/items")
   })
 
@@ -120,13 +111,11 @@ test.describe("Items empty state", () => {
 
   test("Shows empty state message when no items exist", async ({ page }) => {
     const email = randomEmail()
-    const password = randomPassword()
-    await createUser({ email, password })
-    await logInUser(page, email, password)
+    await signIn(page, { email, org: email, role: "user" })
 
     await page.goto("/items")
 
-    await expect(page.getByText("You don't have any items yet")).toBeVisible()
+    await expect(page.getByText("There are no items yet")).toBeVisible()
     await expect(page.getByText("Add a new item to get started")).toBeVisible()
   })
 })

@@ -17,15 +17,10 @@
 - 🐋 [Docker Compose](https://www.docker.com) for local development.
 - ☸️ **[k3s](https://k3s.io) deployment via a [Helm](https://helm.sh) chart** ([`charts/app`](./charts/app)), delivered by [Argo CD](https://argo-cd.readthedocs.io) with [Argo Rollouts](https://argo-rollouts.readthedocs.io) blue-green/canary.
 - 🏭 GitOps CI/CD: [Argo Workflows](https://argoproj.github.io/workflows/) + [Events](https://argoproj.github.io/events/) build images to [Harbor](https://goharbor.io); [Argo Image Updater](https://argocd-image-updater.readthedocs.io) auto-rolls on new digests.
-- 🔒 Secure password hashing by default.
-- 🔑 JWT (JSON Web Token) authentication.
-- 📫 Email based password recovery.
+- 🔑 Sign-in with Synetix ID (OpenID Connect). The app stores no passwords.
+- 🏢 Tenant accounts: each customer organization sees only its own data. See [development.md](./development.md#sign-in-and-tenants).
 - 📬 [Mailcatcher](https://mailcatcher.me) for local email testing during development.
 - ✅ Tests with [Pytest](https://pytest.org).
-
-### Dashboard Login
-
-[![API docs](img/login.png)](https://github.com/fastapi/full-stack-fastapi-template)
 
 ### Dashboard - Admin
 
@@ -124,7 +119,7 @@ You can then update configs in the `.env` files to customize your configurations
 Before deploying it, make sure you change at least the values for:
 
 - `SECRET_KEY`
-- `FIRST_SUPERUSER_PASSWORD`
+- `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`
 - `POSTGRES_PASSWORD`
 
 You can (and should) pass these as environment variables from secrets.
@@ -194,8 +189,6 @@ The input variables, with their default values (some auto generated) are:
 - `project_name`: (default: `"FastAPI Project"`) The name of the project, shown to API users (in .env).
 - `stack_name`: (default: `"fastapi-project"`) The name of the stack used for Docker Compose labels and project name (no spaces, no periods) (in .env).
 - `secret_key`: (default: `"changethis"`) The secret key for the project, used for security, stored in .env, you can generate one with the method above.
-- `first_superuser`: (default: `"admin@example.com"`) The email of the first superuser (in .env).
-- `first_superuser_password`: (default: `"changethis"`) The password of the first superuser (in .env).
 - `smtp_host`: (default: "") The SMTP server host to send emails, you can set it later in .env.
 - `smtp_user`: (default: "") The SMTP server user to send emails, you can set it later in .env.
 - `smtp_password`: (default: "") The SMTP server password to send emails, you can set it later in .env.
