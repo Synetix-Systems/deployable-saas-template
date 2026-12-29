@@ -1,10 +1,8 @@
 {{- if .Values.seaweedfs.enabled }}
-# SeaweedFS — in-cluster S3 for app uploads (bucket `env.S3_BUCKET_NAME`) and
-# CNPG backups (bucket from `backup.destinationPath`). One `weed server -s3`
+# SeaweedFS — in-cluster S3 for app uploads (bucket `env.S3_BUCKET_NAME`). One `weed server -s3`
 # pod; the S3 admin identity = the app's S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY
 # from app-dotenv (read via AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY).
-# ponytail: same node + disk as Postgres → covers rollback/PITR, NOT node loss.
-# For disaster recovery point backup.* at an off-site bucket.
+# backup.yaml copies the uploads off site each day.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

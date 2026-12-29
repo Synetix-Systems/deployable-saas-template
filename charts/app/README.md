@@ -28,8 +28,9 @@ alembic migrations before the app pods take traffic.
 |---|---|
 | `backend-rollout.yaml` / `frontend-rollout.yaml` | Rollout + active/preview Services (blue-green) |
 | `workers-rollout.yaml` | one Rollout per `values.workers` queue + beat |
-| `db.yaml` | CNPG `Cluster` `db`, `Pooler` `pgbouncer`, Barman Cloud `ObjectStore`, daily `ScheduledBackup` |
-| `seaweedfs.yaml` | SeaweedFS Deployment + PVC (app uploads + backup target), creates `seaweedfs.buckets` |
+| `db.yaml` | CNPG `Cluster` `db`, `Pooler` `pgbouncer` |
+| `backup.yaml` | off-site backups: Barman Cloud `ObjectStore`, daily `ScheduledBackup`, daily `CronJob` for the uploads |
+| `seaweedfs.yaml` | SeaweedFS Deployment + PVC (app uploads), creates `seaweedfs.buckets` |
 | `redis.yaml` | Celery broker+backend |
 | `prestart-job.yaml` | migrations (sync-wave 1) |
 | `configmaps.yaml` | `app-env` topology ConfigMap |
@@ -48,7 +49,7 @@ alembic migrations before the app pods take traffic.
 | `workersGracePeriod` | `600` | max warm-shutdown drain (sec) before SIGKILL; raise above your longest task |
 | `db.instances` | `1` | more than 1 adds streaming replicas and automatic failover |
 | `db.serverName` / `db.restore.*` | `db` / `""` | point-in-time restore — see deployment.md |
-| `backup.*` | in-cluster SeaweedFS | backup target, retention (`30d`), schedule — use an off-site bucket for disaster recovery |
+| `backup.*` | Backblaze B2 | off-site bucket (CHANGE ME), credentials Secret, retention (`30d`), schedules |
 | `seaweedfs.enabled` | `true` | `false` + `env.S3_ENDPOINT_URL` / `backup.*` → external S3 |
 | `env.*` | topology | ConfigMap, **overrides** the `app-dotenv` Secret on conflicts |
 

@@ -81,7 +81,8 @@ Create these out-of-band (never committed):
 `app-dotenv` is the **default home for all secret env** — `SECRET_KEY`,
 `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `PROJECT_NAME` (required by pydantic — no default!), SMTP,
 `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`, etc. The S3 keys are also the SeaweedFS
-S3 admin credentials and the backup credentials. Do not put `POSTGRES_USER` or
+S3 admin credentials. The backup credentials have their own Secret, see
+"Database backups and restore". Do not put `POSTGRES_USER` or
 `POSTGRES_PASSWORD` in it. The CNPG operator generates them in Secret `db-app`,
 and the chart injects them into each app pod. Create `app-dotenv` from an env
 file:
@@ -189,11 +190,27 @@ CloudNativePG archives each WAL segment to `backup.destinationPath` and takes
 a base backup every day at 03:00 UTC. Thus you can restore the database to any
 second inside the `backup.retention` window (default 30 days).
 
-> **Warning:** The default target is the in-cluster SeaweedFS. SeaweedFS uses the same
-> node and disk as Postgres. This target protects against bad migrations and
-> deleted rows. It does not protect against the loss of the node. For disaster
-> recovery, set `backup.endpointURL`, `backup.destinationPath`, and
-> `backup.credentialsSecret` to an off-site bucket (AWS S3, Backblaze B2).
+The backups go to Backblaze B2. Each environment has its own private bucket. A
+job also copies the app uploads to `files/` in the same bucket each day at 03:15
+UTC. That job only adds files.
+
+### Set up the bucket
+
+The `new-crm` and `new-project` skills do these steps. By hand, for each environment:
+
+1. Make the private bucket `jt-PROJECT-ENV-backup`, with SSE-B2 encryption. Add a lifecycle rule that deletes hidden files after 7 days.
+2. Make an application key for this bucket only, with the capabilities `listBuckets`, `readBuckets`, `listFiles`, `readFiles`, `writeFiles`, `deleteFiles` and `readBucketLifecycleRules`.
+3. Save the key in 1Password, vault Employee, as `B2 jt-PROJECT-ENV-backup key`.
+4. Create the Secret **before** the first sync. Type each value at its prompt:
+   ```bash
+   read -rs "ID?keyID: "; read -rs "KEY?applicationKey: "   # zsh
+   printf 'ACCESS_KEY_ID=%s\nACCESS_SECRET_KEY=%s\n' "$ID" "$KEY" |
+     kubectl --context app -n app create secret generic app-backup-b2 --from-env-file=/dev/stdin
+   ```
+5. Set `backup.destinationPath` to `s3://jt-PROJECT-ENV-backup/cnpg/`.
+
+> **Warning:** Without the Secret, WAL archiving fails. The WAL then stays on the
+> Postgres volume and fills it.
 
 ### Check the backups
 
