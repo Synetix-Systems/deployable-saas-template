@@ -1,0 +1,75 @@
+# Off-site backups, in one private Backblaze B2 bucket for each environment:
+#   cnpg/   WAL (continuous) and a daily base backup of the database
+#   files/  the app uploads from SeaweedFS
+# The new-project skill looks for this file name. It then makes the bucket, a key
+# for that bucket only, and the Secret.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: db-backup
+spec:
+  retentionPolicy: {{ .Values.backup.retention | quote }}
+  configuration:
+    destinationPath: {{ .Values.backup.destinationPath | quote }}
+    {{- if .Values.backup.endpointURL }}
+    endpointURL: {{ .Values.backup.endpointURL | quote }}
+    {{- end }}
+    s3Credentials:
+      accessKeyId: { name: {{ .Values.backup.credentialsSecret }}, key: ACCESS_KEY_ID }
+      secretAccessKey: { name: {{ .Values.backup.credentialsSecret }}, key: ACCESS_SECRET_KEY }
+    wal: { compression: gzip, maxParallel: 2 }
+    data: { compression: gzip }
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: db-daily
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  immediate: true                    # first base backup right after creation
+  backupOwnerReference: self
+  cluster: { name: db }
+  method: plugin
+  pluginConfiguration: { name: barman-cloud.cloudnative-pg.io }
+{{- if and .Values.backup.files.enabled .Values.seaweedfs.enabled }}
+---
+# Copies the app uploads to files/ in the backup bucket. It only adds: a delete
+# in the app does not delete the backup.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-files
+spec:
+  schedule: {{ .Values.backup.files.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata: { labels: { app.kubernetes.io/name: backup-files } }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          containers:
+            - name: rclone
+              image: {{ .Values.backup.files.image | quote }}
+              args:
+                - copy
+                - src:{{ .Values.env.S3_BUCKET_NAME }}
+                - backup:{{ regexReplaceAll "^s3://([^/]+).*$" .Values.backup.destinationPath "${1}" }}/files
+                - --s3-no-check-bucket
+                - --stats-one-line
+                - -v
+              env:
+                - { name: RCLONE_CONFIG, value: /dev/null }
+                - { name: RCLONE_CONFIG_SRC_TYPE, value: s3 }
+                - { name: RCLONE_CONFIG_SRC_PROVIDER, value: SeaweedFS }
+                - { name: RCLONE_CONFIG_SRC_ENDPOINT, value: "http://seaweedfs:8333" }
+                - { name: RCLONE_CONFIG_SRC_ACCESS_KEY_ID, valueFrom: { secretKeyRef: { name: app-dotenv, key: S3_ACCESS_KEY_ID } } }
+                - { name: RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY, valueFrom: { secretKeyRef: { name: app-dotenv, key: S3_SECRET_ACCESS_KEY } } }
+                - { name: RCLONE_CONFIG_BACKUP_TYPE, value: s3 }
+                - { name: RCLONE_CONFIG_BACKUP_PROVIDER, value: Other }
+                - { name: RCLONE_CONFIG_BACKUP_ENDPOINT, value: {{ .Values.backup.endpointURL | quote }} }
+                - { name: RCLONE_CONFIG_BACKUP_ACCESS_KEY_ID, valueFrom: { secretKeyRef: { name: {{ .Values.backup.credentialsSecret }}, key: ACCESS_KEY_ID } } }
+                - { name: RCLONE_CONFIG_BACKUP_SECRET_ACCESS_KEY, valueFrom: { secretKeyRef: { name: {{ .Values.backup.credentialsSecret }}, key: ACCESS_SECRET_KEY } } }
+{{- end }}
